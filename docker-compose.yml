@@ -1,0 +1,11 @@
+services:
+  alert-dashboard:
+    build: .
+    container_name: jiangan-alert-dashboard
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+    restart: unless-stopped
