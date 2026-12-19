@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>江岸区统一预警看板与人工复核闭环</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232563eb'/><path d='M9 12l2 2 4-4' stroke='white' stroke-width='2.5' fill='none'/></svg>">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- Top Command Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L4 5v6c0 5.25 3.4 10.15 8 11.5 4.6-1.35 8-6.25 8-11.5V5l-8-3z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>江岸区统一预警看板与人工复核闭环</h1>
+        <div class="compliance-pill">
+          <span class="dot-live"></span>
+          100% 本地离线 · 仅作人工复核提示 · 零人脸识别与身份信息
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="control-group">
+        <label class="inline-label" for="dateFilter">日期</label>
+        <select id="dateFilter" class="select-input" aria-label="筛选日期"></select>
+      </div>
+
+      <label class="switch-pill" title="题目红线默认关闭，支持值班员按需手动开关">
+        <input type="checkbox" id="toggleModule08">
+        <span class="switch-slider"></span>
+        <span class="switch-text">#08 特殊包裹</span>
+      </label>
+
+      <button id="btnOpenIngest" class="btn btn-secondary" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        <span>接入提示</span>
+      </button>
+
+      <button id="btnOpenReport" class="btn btn-primary" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+        <span>值班日报</span>
+      </button>
+
+      <button id="btnThemeToggle" class="btn btn-icon" type="button" title="切换明暗主题" aria-label="切换明暗主题">
+        <span id="themeIcon">☀</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- KPI Summary Strip -->
+  <section class="kpi-strip" aria-label="当日提示概览">
+    <div class="kpi-card kpi-total" data-status-filter="">
+      <div class="kpi-label">提示总量（#01-#09）</div>
+      <div class="kpi-value" id="kpiTotal">0</div>
+    </div>
+    <div class="kpi-card kpi-pending" data-status-filter="pending">
+      <div class="kpi-label">待人工复核</div>
+      <div class="kpi-value" id="kpiPending">0</div>
+    </div>
+    <div class="kpi-card kpi-confirmed" data-status-filter="confirmed">
+      <div class="kpi-label">已确认提示</div>
+      <div class="kpi-value" id="kpiConfirmed">0</div>
+    </div>
+    <div class="kpi-card kpi-false" data-status-filter="false_positive">
+      <div class="kpi-label">已标记误报</div>
+      <div class="kpi-value" id="kpiFalse">0</div>
+    </div>
+    <div class="kpi-card kpi-resolved" data-status-filter="resolved">
+      <div class="kpi-label">已处置闭环</div>
+      <div class="kpi-value" id="kpiResolved">0</div>
+    </div>
+  </section>
+
+  <!-- Main 3-Column Command Workspace (Responsive to Mobile Tabs) -->
+  <main class="workspace" id="workspace">
+    <!-- Column 1: Interactive Offline SVG Street Map -->
+    <section class="panel panel-map active-mobile-pane" id="paneMap" data-pane="map">
+      <div class="panel-header">
+        <div>
+          <h2>江岸区重点点位态势图</h2>
+          <span class="panel-sub" id="mapStatusText">点击地图点位可联动筛选列表与复核画面</span>
+        </div>
+        <button id="btnClearCamera" class="btn btn-ghost btn-sm hidden" type="button">显示全区点位</button>
+      </div>
+
+      <div class="map-stage">
+        <svg id="districtMap" viewBox="0 0 840 480" class="district-svg" role="img" aria-label="江岸区离线交互式街区地图">
+          <defs>
+            <linearGradient id="riverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--map-river-a)"/>
+              <stop offset="100%" stop-color="var(--map-river-b)"/>
+            </linearGradient>
+            <pattern id="mapGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="var(--map-grid)" stroke-width="1"/>
+            </pattern>
+            <filter id="pinGlow" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="3.5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Base Map Grid -->
+          <rect x="0" y="0" width="840" height="480" fill="var(--map-bg)"/>
+          <rect x="0" y="0" width="840" height="480" fill="url(#mapGrid)"/>
+
+          <!-- Yangtze River (长江) -->
+          <path d="M 840 40 L 780 110 C 755 180, 775 245, 765 315 C 755 375, 725 430, 680 480 L 840 480 Z" fill="url(#riverGrad)"/>
+          <text x="795" y="395" class="map-water-label" transform="rotate(-70 795 395)">长 江 · 汉口江滩</text>
+
+          <!-- Green Parks / Blocks -->
+          <rect x="640" y="105" width="95" height="68" rx="10" class="map-zone-block"/>
+          <rect x="495" y="265" width="120" height="75" rx="10" class="map-zone-block"/>
+          <rect x="200" y="315" width="135" height="105" rx="10" class="map-zone-block"/>
+          <rect x="310" y="205" width="110" height="65" rx="10" class="map-zone-block"/>
+
+          <!-- Major Roads -->
+          <!-- 沿江大道 -->
+          <path d="M 755 75 C 735 160, 745 250, 725 320 C 705 390, 660 440, 625 480" class="map-road-major"/>
+          <!-- 中山大道 -->
+          <path d="M 110 440 L 295 340 L 420 265 L 565 180 L 700 100" class="map-road-major"/>
+          <!-- 解放大道 -->
+          <path d="M 60 270 L 210 210 L 400 155 L 620 85 L 745 45" class="map-road-major"/>
+          <!-- 江汉路步行街 -->
+          <path d="M 210 210 L 245 315 L 230 435" class="map-road-pedestrian"/>
+          <!-- 黎黄陂路 -->
+          <path d="M 400 165 L 475 255 L 565 305 L 720 315" class="map-road-pedestrian"/>
+          <!-- 大智路 / 胜利街 -->
+          <path d="M 350 235 L 420 350 L 580 390" class="map-road-minor"/>
+          <path d="M 195 215 L 350 235 L 475 255" class="map-road-minor"/>
+
+          <!-- Road & Landmark Labels -->
+          <text x="125" y="242" class="map-road-label" transform="rotate(-17 125 242)">解放大道</text>
+          <text x="455" y="220" class="map-road-label" transform="rotate(-30 455 220)">中山大道</text>
+          <text x="700" y="225" class="map-road-label" transform="rotate(-82 700 225)">沿江大道</text>
+          <text x="200" y="365" class="map-road-label" transform="rotate(82 200 365)">江汉路步行街</text>
+          <text x="485" y="285" class="map-road-label" transform="rotate(35 485 285)">黎黄陂路</text>
+
+          <!-- Dynamic Link Arc (for #07 cross-camera visual cue or active focus) -->
+          <g id="mapLinksLayer"></g>
+          <!-- Camera Pins Layer -->
+          <g id="mapPinsLayer"></g>
+        </svg>
+
+        <div class="map-legend">
+          <span class="legend-item"><i class="dot dot-high"></i>高优先待复核</span>
+          <span class="legend-item"><i class="dot dot-pending"></i>常规待复核</span>
+          <span class="legend-item"><i class="dot dot-clear"></i>已全部复核</span>
+          <span class="legend-item"><i class="dot dot-selected"></i>当前联动聚焦</span>
+        </div>
+      </div>
+
+      <!-- Selected Camera Summary Bar -->
+      <div class="camera-info-bar" id="cameraInfoBar">
+        <div class="cam-meta">
+          <strong id="selectedCamName">全区 10 个重点点位在线</strong>
+          <span id="selectedCamDesc">点击任意点位图标，列表与右侧画面将同步联动</span>
+        </div>
+        <div class="cam-badges" id="selectedCamBadges"></div>
+      </div>
+    </section>
+
+    <!-- Column 2: Alert Feed & Filters -->
+    <section class="panel panel-list" id="paneList" data-pane="list">
+      <div class="panel-header">
+        <div>
+          <h2>统一提示列表</h2>
+          <span class="panel-sub" id="listCountText">加载中...</span>
+        </div>
+        <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
+      </div>
+
+      <div class="filter-toolbar">
+        <div class="search-row">
+          <input id="searchInput" type="search" class="text-input" placeholder="搜索提示标题、编号或点位名称...">
+          <select id="statusFilter" class="select-input" aria-label="状态筛选">
+            <option value="">全部状态</option>
+            <option value="pending">待复核</option>
+            <option value="confirmed">已确认</option>
+            <option value="false_positive">误报</option>
+            <option value="resolved">已处置</option>
+          </select>
+        </div>
+        <div class="source-chips" id="sourceChips" role="group" aria-label="按模块筛选"></div>
+      </div>
+
+      <div class="alert-list" id="alertList" role="list"></div>
+    </section>
+
+    <!-- Column 3: Screenshot Preview, Human Review Loop & Audit Trail -->
+    <section class="panel panel-detail" id="paneDetail" data-pane="detail">
+      <div class="panel-header">
+        <div>
+          <h2>人工复核与处置闭环</h2>
+          <span class="panel-sub" id="detailAlertId">请选择一条提示进行复核</span>
+        </div>
+        <span class="status-badge" id="detailStatusBadge">--</span>
+      </div>
+
+      <div class="detail-scroll" id="detailContent">
+        <!-- Screenshot Box -->
+        <div class="screenshot-card">
+          <div class="screenshot-frame" id="screenshotFrame">
+            <img id="detailScreenshot" src="" alt="提示脱敏参考截图">
+            <div class="screenshot-overlay-tag">脱敏提示帧 · 零人脸 · 仅供人工研判</div>
+            <button id="btnZoomScreenshot" class="zoom-btn" type="button" title="放大查看">放大</button>
+          </div>
+          <div class="detail-meta-grid">
+            <div><span class="meta-k">来源模块</span><strong id="detailSource">--</strong></div>
+            <div><span class="meta-k">点位名称</span><strong id="detailCamera">--</strong></div>
+            <div><span class="meta-k">触发时间</span><strong id="detailTime">--</strong></div>
+            <div><span class="meta-k">置信参考</span><strong id="detailConf">--</strong></div>
+          </div>
+          <div class="detail-title-box">
+            <h3 id="detailTitle">--</h3>
+            <p id="detailSummary">--</p>
+          </div>
+        </div>
+
+        <!-- Human Review Form -->
+        <div class="review-box">
+          <div class="section-title">
+            <span>人工复核操作（系统不自动定性/不自动处置）</span>
+          </div>
+          <div class="form-row">
+            <label for="operatorIdInput">值班员代号</label>
+            <input id="operatorIdInput" type="text" class="text-input" value="ZB-01" placeholder="例如 ZB-01">
+          </div>
+          <div class="form-row">
+            <label for="disposalMeasureInput">处置措施</label>
+            <input id="disposalMeasureInput" type="text" class="text-input" placeholder="如：已通知步巡民警到场核查">
+            <div class="quick-chips" id="quickMeasureChips">
+              <button type="button" class="chip-btn" data-measure="已通知步巡民警到场核查">步巡核查</button>
+              <button type="button" class="chip-btn" data-measure="已通过远程广播劝导疏散">广播劝导</button>
+              <button type="button" class="chip-btn" data-measure="画面核查为正常场景，归档误报">正常误报</button>
+              <button type="button" class="chip-btn" data-measure="现场已处置完毕，秩序恢复正常">处置完毕</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="reviewNoteInput">复核说明</label>
+            <textarea id="reviewNoteInput" class="textarea-input" rows="2" placeholder="填写人工复核依据、现场情况或闭环说明..."></textarea>
+          </div>
+
+          <div class="review-actions-bar">
+            <button id="btnActionConfirm" class="btn-review btn-confirm" type="button" data-action="confirmed">
+              <span class="btn-icon-txt">✓</span> 确认提示
+            </button>
+            <button id="btnActionFalse" class="btn-review btn-false" type="button" data-action="false_positive">
+              <span class="btn-icon-txt">✕</span> 标记误报
+            </button>
+            <button id="btnActionResolved" class="btn-review btn-resolved" type="button" data-action="resolved">
+              <span class="btn-icon-txt">★</span> 标记已处置
+            </button>
+          </div>
+        </div>
+
+        <!-- Immutable Audit Trail -->
+        <div class="audit-box">
+          <div class="section-title">
+            <span>不可篡改操作审计时间线（可追溯）</span>
+            <span class="audit-count" id="auditCount">0 条记录</span>
+          </div>
+          <div class="audit-timeline" id="auditTimeline"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation Tabs -->
+  <nav class="mobile-nav" id="mobileNav" aria-label="移动端视图切换">
+    <button class="mobile-tab active" data-target="map" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/></svg>
+      <span>地图点位</span>
+    </button>
+    <button class="mobile-tab" data-target="list" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3" cy="6" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="3" cy="18" r="1"/></svg>
+      <span>提示列表</span>
+    </button>
+    <button class="mobile-tab" data-target="detail" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      <span>复核闭环</span>
+    </button>
+    <button class="mobile-tab" data-target="report" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>值班日报</span>
+    </button>
+  </nav>
+
+  <!-- Daily Report Modal -->
+  <div class="modal-backdrop hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="reportModalTitle">值班日报自动生成与导出</h2>
+          <p class="panel-sub">基于本地 SQLite 实时聚合，支持在线预览、存档及 Markdown / CSV / HTML 导出</p>
+        </div>
+        <button class="btn btn-icon" id="btnCloseReport" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="report-controls">
+          <div class="control-group">
+            <label class="inline-label" for="reportDateSelect">统计日期</label>
+            <input type="date" id="reportDateSelect" class="text-input">
+          </div>
+          <label class="switch-pill" title="默认关闭；代码层锁死仅允许 127.0.0.1 本机模型接口，未启动时平滑降级不报错">
+            <input type="checkbox" id="toggleAiPolish">
+            <span class="switch-slider"></span>
+            <span class="switch-text">AI 润色（仅本机 127.0.0.1）</span>
+          </label>
+          <button id="btnGenerateReport" class="btn btn-primary" type="button">一键生成并存档日报</button>
+        </div>
+
+        <div id="reportAiStatus" class="ai-status-banner hidden"></div>
+
+        <div class="report-kpi-grid" id="reportKpiGrid"></div>
+
+        <div class="report-export-bar hidden" id="reportExportBar">
+          <span id="reportArchiveInfo">已存档日报</span>
+          <div class="export-btns">
+            <a id="linkExportMd" class="btn btn-secondary btn-sm" target="_blank" download>导出 Markdown</a>
+            <a id="linkExportCsv" class="btn btn-secondary btn-sm" target="_blank" download>导出 CSV 台账</a>
+            <a id="linkExportHtml" class="btn btn-secondary btn-sm" target="_blank" download>导出 HTML 报告</a>
+          </div>
+        </div>
+
+        <div class="report-tables-grid">
+          <div>
+            <h3>分模块统计（#01-#09）</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="reportSourceTable">
+                <thead><tr><th>模块</th><th>总量</th><th>待复核</th><th>已确认</th><th>误报</th><th>已处置</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>高发点位排行</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="reportHotspotTable">
+                <thead><tr><th>点位</th><th>片区</th><th>总量</th><th>待复核</th><th>已处置</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <h3 style="margin-top:14px;">历史存档记录</h3>
+            <div class="archive-list" id="reportArchiveList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ingest Alert Simulation Modal -->
+  <div class="modal-backdrop hidden" id="ingestModal" role="dialog" aria-modal="true" aria-labelledby="ingestModalTitle">
+    <div class="modal-dialog modal-md">
+      <div class="modal-header">
+        <div>
+          <h2 id="ingestModalTitle">接入 #01-#09 视觉提示（POST /api/alerts/ingest）</h2>
+          <p class="panel-sub">模拟上游子系统推送新提示，自动生成脱敏参考帧并进入待复核队列</p>
+        </div>
+        <button class="btn btn-icon" id="btnCloseIngest" type="button" aria-label="关闭">✕</button>
+      </div>
+      <form id="ingestForm" class="modal-body">
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="ingestSource">提示源模块</label>
+            <select id="ingestSource" class="select-input" required></select>
+          </div>
+          <div class="form-row">
+            <label for="ingestCamera">摄像头点位</label>
+            <select id="ingestCamera" class="select-input" required></select>
+          </div>
+          <div class="form-row">
+            <label for="ingestSeverity">提示优先级</label>
+            <select id="ingestSeverity" class="select-input">
+              <option value="high">高优先提示</option>
+              <option value="medium" selected>中优先提示</option>
+              <option value="low">常规提示</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ingestConfidence">置信参考 (0-1)</label>
+            <input id="ingestConfidence" type="number" step="0.01" min="0.1" max="1" value="0.88" class="text-input">
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="ingestTitle">提示标题</label>
+          <input id="ingestTitle" type="text" class="text-input" required placeholder="例如：巴公房子广场北口检测到客流快速上升">
+        </div>
+        <div class="form-row">
+          <label for="ingestSummary">提示描述（严禁含个人身份信息）</label>
+          <textarea id="ingestSummary" class="textarea-input" rows="3" required placeholder="描述画面异常现象，供值班员人工复核研判..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="btnCancelIngest">取消</button>
+          <button type="submit" class="btn btn-primary">推送至看板</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal for Screenshot Zoom -->
+  <div class="modal-backdrop hidden" id="lightboxModal" role="dialog" aria-modal="true">
+    <div class="lightbox-box">
+      <button class="btn btn-icon lightbox-close" id="btnCloseLightbox" type="button">✕</button>
+      <img id="lightboxImg" src="" alt="放大提示参考帧">
+      <div class="lightbox-caption" id="lightboxCaption"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
